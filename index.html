@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Fitness • LeetCode • C++ Tracker</title>
+  <style>
+    body { font-family: sans-serif; background:#111; color:#eee; margin:20px; }
+    table { border-collapse: collapse; width: 100%; margin-top:20px; }
+    th, td { border:1px solid #444; padding:6px; text-align:center; }
+    th { background:#222; }
+    .weekend { background:#222; color:#777; }
+    button { margin:4px; padding:6px 12px; border:none; border-radius:6px; cursor:pointer; }
+    .primary { background:#28a; color:#fff; }
+    .danger { background:#a22; color:#fff; }
+    input[type=date] { padding:4px; border-radius:6px; border:1px solid #444; background:#222; color:#eee; }
+  </style>
+</head>
+<body>
+  <h1>Fitness • LeetCode • C++ Tracker</h1>
+  <p>Weekends optional — weekday tasks count toward progress. Bonus checks still tracked.</p>
+
+  <label>Select week start (Monday): <input type="date" id="weekPicker"></label>
+  <div id="progress"></div>
+
+  <div>
+    <button onclick="startTimer('fitness')">Start 20m Fitness</button>
+    <button onclick="startTimer('leetcode')">Start 60m LeetCode</button>
+    <button onclick="startTimer('cpp')">Start 30m C++</button>
+    <span id="timerDisplay">00:00</span>
+  </div>
+
+  <table id="tracker"></table>
+
+  <div>
+    <button class="primary" onclick="completeToday()">Complete Today</button>
+    <button class="danger" onclick="clearToday()">Clear Today</button>
+    <button onclick="exportCSV()">Export CSV</button>
+  </div>
+
+<script>
+const DURATIONS = { fitness:20*60, leetcode:60*60, cpp:30*60 };
+const STORAGE_KEY = 'tracker-simple-v1';
+let data = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+
+function getWeekStart(d=new Date()){ const day=(d.getDay()+6)%7; const x=new Date(d); x.setDate(d.getDate()-day); x.setHours(0,0,0,0); return x; }
+function addDays(d,n){const x=new Date(d);x.setDate(d.getDate()+n);return x;}
+function fmtYMD(d){return d.toISOString().slice(0,10);}
+
+let weekStart=getWeekStart();
+let days=[...Array(7)].map((_,i)=>addDays(weekStart,i));
+initWeek();
+
+function initWeek(){
+  if(!data[fmtYMD(weekStart)]){
+    data[fmtYMD(weekStart)]={};
+    days.forEach(d=>data[fmtYMD(weekStart)][fmtYMD(d)]={fitness:[false,false,false],leetcode:false,cpp:false});
+  }
+}
+
+function render(){
+  initWeek();
+  const week=data[fmtYMD(weekStart)];
+  let html='<tr><th>Task</th>'+days.map(d=>`<th>${d.toDateString().slice(0,10)}</th>`).join('')+'</tr>';
+  const rows=[
+    {label:'Fitness AM',field:'fitness',idx:0},
+    {label:'Fitness Mid',field:'fitness',idx:1},
+    {label:'Fitness PM',field:'fitness',idx:2},
+    {label:'LeetCode',field:'leetcode'},
+    {label:'C++',field:'cpp'}
+  ];
+  rows.forEach(r=>{
+    html+='<tr><td>'+r.label+'</td>';
+    days.forEach(d=>{
+      const dStr=fmtYMD(d);
+      const e=week[dStr];
+      const val=r.field==='fitness'?e.fitness[r.idx]:e[r.field];
+      const isWeekend=d.getDay()===0||d.getDay()===6;
+      html+=`<td class="${isWeekend?'weekend':''}"><input type="checkbox" ${val?'checked':''} onchange="toggle('${dStr}','${r.field}',${r.idx??'null'})"></td>`;
+    });
+    html+='</tr>';
+  });
+  document.getElementById('tracker').innerHTML=html;
+  updateProgress();
+  document.getElementById('weekPicker').value=fmtYMD(weekStart);
+}
+
+function toggle(dStr,field,idx){
+  const week=data[fmtYMD(weekStart)];
+  const day=week[dStr];
+  if(field==='fitness'){ day.fitness[idx]=!day.fitness[idx]; }
+  else{ day[field]=!day[field]; }
+  save(); render();
+}
+
+function setAllForDay(dStr,val){
+  const day=data[fmtYMD(weekStart)][dStr];
+  day.fitness=[val,val,val];
+  day.leetcode=val; day.cpp=val;
+  save(); render();
+}
+
+function completeToday(){ setAllForDay(fmtYMD(new Date()),true); }
+function clearToday(){ setAllForDay(fmtYMD(new Date()),false); }
+
+function updateProgress(){
+  const week=data[fmtYMD(weekStart)];
+  let total=0,done=0;
+  days.forEach(d=>{
+    if(d.getDay()===0||d.getDay()===6) return;
+    total+=5;
+    const e=week[fmtYMD(d)];
+    done+=e.fitness.filter(Boolean).length;
+    if(e.leetcode)done++;
+    if(e.cpp)done++;
+  });
+  document.getElementById('progress').innerText=`Progress: ${done}/${total} (${Math.round(100*done/total)}%)`;
+}
+
+function save(){ localStorage.setItem(STORAGE_KEY,JSON.stringify(data)); }
+
+// Timer
+let timerInt=null; let timerSecs=0;
+function startTimer(kind){
+  clearInterval(timerInt);
+  timerSecs=DURATIONS[kind];
+  timerInt=setInterval(()=>{
+    timerSecs--;
+    if(timerSecs<=0){ clearInterval(timerInt); alert('Timer done'); autoCheck(kind); }
+    updateTimer();
+  },1000);
+  updateTimer();
+}
+function updateTimer(){
+  const m=String(Math.floor(timerSecs/60)).padStart(2,'0');
+  const s=String(timerSecs%60).padStart(2,'0');
+  document.getElementById('timerDisplay').innerText=`${m}:${s}`;
+}
+function autoCheck(kind){
+  const today=fmtYMD(new Date());
+  const week=data[fmtYMD(weekStart)];
+  if(!week[today]) return;
+  if(new Date().getDay()===0||new Date().getDay()===6) return;
+  if(kind==='fitness'){
+    const idx=week[today].fitness.findIndex(x=>!x);
+    if(idx!==-1) week[today].fitness[idx]=true;
+  } else week[today][kind]=true;
+  save(); render();
+}
+
+function exportCSV(){
+  const week=data[fmtYMD(weekStart)];
+  const rows=[["Date","Fitness AM","Fitness Mid","Fitness PM","LeetCode","C++"]];
+  days.forEach(d=>{
+    const e=week[fmtYMD(d)];
+    rows.push([fmtYMD(d),e.fitness[0]?1:0,e.fitness[1]?1:0,e.fitness[2]?1:0,e.leetcode?1:0,e.cpp?1:0]);
+  });
+  const csv=rows.map(r=>r.join(",")).join("\n");
+  const blob=new Blob([csv],{type:'text/csv'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download='tracker.csv';a.click();URL.revokeObjectURL(url);
+}
+
+// Calendar picker handler
+const picker=document.getElementById('weekPicker');
+picker.addEventListener('change',()=>{
+  const d=new Date(picker.value);
+  weekStart=getWeekStart(d);
+  days=[...Array(7)].map((_,i)=>addDays(weekStart,i));
+  initWeek();
+  render();
+});
+
+render();
+</script>
+</body>
+</html>
